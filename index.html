@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     
-    <!-- iOS Web Clip Support -->
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="WA Viewer">
@@ -33,17 +32,7 @@
             border: 12px solid #222;
             position: relative;
         }
-        .island {
-            position: absolute;
-            top: 12px;
-            left: 50%;
-            transform: translateX(-50%);
-            width: 120px;
-            height: 28px;
-            background: #000;
-            border-radius: 20px;
-            z-index: 5;
-        }
+        .island { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); width: 120px; height: 28px; background: #000; border-radius: 20px; z-index: 5; }
         .header {
             height: 88px;
             background: #202c33;
@@ -52,12 +41,7 @@
             align-items: center;
             gap: 10px;
         }
-        .avatar {
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            background: #54656f;
-        }
+        .avatar { width: 42px; height: 42px; border-radius: 50%; background: #54656f; }
         .searchbar {
             background: #111b21;
             padding: 8px;
@@ -78,11 +62,6 @@
             padding: 12px;
             background: #0b141a;
         }
-        .chat::-webkit-scrollbar { width: 6px; }
-        .chat::-webkit-scrollbar-thumb {
-            background: #555;
-            border-radius: 6px;
-        }
         .date {
             text-align: center;
             margin: 12px auto;
@@ -101,14 +80,8 @@
             word-break: break-word;
             position: relative;
         }
-        .me { 
-            background: #005c4b; 
-            margin-left: auto; 
-        }
-        .other { 
-            background: #202c33; 
-            margin-right: auto; 
-        }
+        .me { background: #005c4b; margin-left: auto; }
+        .other { background: #202c33; margin-right: auto; }
         .sender-name {
             font-size: 12px;
             color: #00a884;
@@ -121,10 +94,7 @@
             text-align: right;
             margin-top: 4px;
         }
-        .highlight { 
-            outline: 3px solid gold; 
-            border-radius: 8px;
-        }
+        .highlight { outline: 3px solid gold; border-radius: 8px; }
         .footer {
             position: absolute;
             bottom: 0;
@@ -151,6 +121,22 @@
             cursor: pointer;
             box-shadow: 0 4px 10px rgba(0,0,0,0.4);
         }
+        .modal {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.85);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background: #202c33;
+            padding: 20px;
+            border-radius: 12px;
+            width: 85%;
+            text-align: center;
+        }
     </style>
 </head>
 <body>
@@ -161,8 +147,8 @@
     <div class="header">
         <div class="avatar"></div>
         <div>
-            <div style="font-weight:600">Zohaa</div>
-            <div style="font-size:12px;color:#aaa">WhatsApp Chat</div>
+            <div id="chatTitle" style="font-weight:600">WhatsApp Chat</div>
+            <div style="font-size:12px;color:#aaa">Chat Viewer</div>
         </div>
         <label style="margin-left:auto;cursor:pointer;font-size:22px">📂
             <input id="load" type="file" accept=".txt" style="display:none">
@@ -182,14 +168,22 @@
 
     <div class="footer">
         <div id="stats">0 messages</div>
-        <div>Hassan ↔ Zohaa</div>
+        <div id="participants">Loading...</div>
+    </div>
+</div>
+
+<div id="nameModal" class="modal">
+    <div class="modal-content">
+        <h3>Who are you in this chat?</h3>
+        <p id="modalNames" style="margin:15px 0"></p>
+        <button id="confirmName" style="background:#25d366; color:black; padding:10px 20px; border:none; border-radius:8px; font-size:16px;">Confirm</button>
     </div>
 </div>
 
 <script>
-const MY_NAME = "Hassan Khokhar";
-
 let messages = [];
+let myName = "";
+let otherName = "";
 let hits = [];
 let idx = -1;
 
@@ -197,36 +191,94 @@ document.getElementById('load').addEventListener('change', async e => {
     const file = e.target.files[0];
     if (!file) return;
     const txt = await file.text();
-    loadChat(txt);
+    parseAndLoadChat(txt);
 });
 
-function loadChat(text) {
-    const re = /^(\d{1,2}\/\d{1,2}\/\d{2,4}),\s*(.+?)\s*-\s*([^:]+?):\s*(.*)$/i;
-    
-    const lines = text.split(/\r?\n/);
+function parseAndLoadChat(text) {
     messages = [];
+    const senders = new Set();
+
+    // Two regex patterns to support both formats
+    const regex1 = /^\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s*(.+?)\]?\s*-\s*([^:]+?):\s*(.*)$/i;     // Old format: 09/12/2019, 7:48 PM - Name: msg
+    const regex2 = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4}),\s*(.+?)\]\s*([^:]+?):\s*(.*)$/i;           // New format: [09/12/2019, 7:48:06 PM] Name: msg
+
+    const lines = text.split(/\r?\n/);
     let current = null;
 
     for (let line of lines) {
         line = line.trim();
         if (!line) continue;
 
-        const m = line.match(re);
-        if (m) {
+        let match = line.match(regex2) || line.match(regex1);
+
+        if (match) {
             if (current) messages.push(current);
-            current = {
-                date: m[1],
-                time: m[2],
-                sender: m[3].trim(),
-                text: m[4]
-            };
-        } else if (current) {
+
+            const date = match[1];
+            const time = match[2];
+            const sender = match[3].trim();
+            const textMsg = match[4];
+
+            senders.add(sender);
+
+            current = { date, time, sender, text: textMsg };
+        } 
+        else if (current) {
             current.text += "\n" + line;
         }
     }
+
     if (current) messages.push(current);
 
-    render();
+    if (messages.length === 0) {
+        alert("No messages found. Please check the file format.");
+        return;
+    }
+
+    // Show name selection
+    const namesArray = Array.from(senders);
+    if (namesArray.length >= 1) {
+        showNameSelection(namesArray);
+    } else {
+        render();
+    }
+}
+
+function showNameSelection(names) {
+    const modal = document.getElementById('nameModal');
+    const namesDiv = document.getElementById('modalNames');
+    namesDiv.innerHTML = '';
+
+    const select = document.createElement('select');
+    select.style.padding = "10px";
+    select.style.width = "100%";
+    select.style.margin = "10px 0";
+    select.style.background = "#111b21";
+    select.style.color = "white";
+    select.style.border = "none";
+    select.style.borderRadius = "8px";
+
+    names.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        select.appendChild(opt);
+    });
+
+    namesDiv.appendChild(select);
+
+    document.getElementById('confirmName').onclick = () => {
+        myName = select.value;
+        otherName = names.find(n => n !== myName) || "Other";
+
+        document.getElementById('chatTitle').textContent = otherName;
+        document.getElementById('participants').textContent = `${myName} ↔ ${otherName}`;
+
+        modal.style.display = 'none';
+        render();
+    };
+
+    modal.style.display = 'flex';
 }
 
 function render() {
@@ -243,20 +295,25 @@ function render() {
             lastDate = m.date;
         }
 
-        const isMe = (m.sender === MY_NAME || m.sender.toLowerCase().includes("hassan"));
+        const isMe = (m.sender === myName || m.sender.toLowerCase().includes("hassan"));
 
         const div = document.createElement('div');
         div.className = `msg ${isMe ? 'me' : 'other'}`;
+        div.style.cursor = "pointer";
 
-        let html = '';
-
-        if (!isMe) {
-            html += `<div class="sender-name">${escapeHtml(m.sender)}</div>`;
-        }
-
+        let html = `<div class="sender-name">${escapeHtml(m.sender)}</div>`;
         html += escapeHtml(m.text) + `<div class="time">${m.time}</div>`;
         
         div.innerHTML = html;
+
+        // Long press support
+        let pressTimer;
+        const showInfo = () => showMessageInfo(m);
+        div.addEventListener('touchstart', () => pressTimer = setTimeout(showInfo, 600));
+        div.addEventListener('touchend', () => clearTimeout(pressTimer));
+        div.addEventListener('mousedown', () => pressTimer = setTimeout(showInfo, 600));
+        div.addEventListener('mouseup', () => clearTimeout(pressTimer));
+
         chat.appendChild(div);
     });
 
@@ -264,13 +321,15 @@ function render() {
     chat.scrollTop = chat.scrollHeight;
 }
 
-function escapeHtml(text) {
-    return text.replace(/&/g, "&amp;")
-               .replace(/</g, "&lt;")
-               .replace(/>/g, "&gt;");
+function showMessageInfo(msg) {
+    alert(`Message Info:\n\nFrom: ${msg.sender}\nDate: ${msg.date}\nTime: ${msg.time}\n\n${msg.text}`);
 }
 
-// Search
+function escapeHtml(text) {
+    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// Search functionality remains the same
 document.getElementById('search').addEventListener('input', () => {
     const q = document.getElementById('search').value.toLowerCase().trim();
     document.querySelectorAll('.highlight').forEach(x => x.classList.remove('highlight'));
@@ -297,27 +356,14 @@ document.getElementById('search').addEventListener('input', () => {
 function focusHit() {
     document.querySelectorAll('.highlight').forEach(x => x.classList.remove('highlight'));
     if (idx < 0 || !hits.length) return;
-    
     hits[idx].classList.add('highlight');
     hits[idx].scrollIntoView({ behavior: 'smooth', block: 'center' });
     document.getElementById('count').textContent = (idx + 1) + '/' + hits.length;
 }
 
-document.getElementById('next').onclick = () => {
-    if (!hits.length) return;
-    idx = (idx + 1) % hits.length;
-    focusHit();
-};
-
-document.getElementById('prev').onclick = () => {
-    if (!hits.length) return;
-    idx = (idx - 1 + hits.length) % hits.length;
-    focusHit();
-};
-
-document.getElementById('bottom').onclick = () => {
-    document.getElementById('chat').scrollTop = 999999;
-};
+document.getElementById('next').onclick = () => { if (hits.length) { idx = (idx + 1) % hits.length; focusHit(); } };
+document.getElementById('prev').onclick = () => { if (hits.length) { idx = (idx - 1 + hits.length) % hits.length; focusHit(); } };
+document.getElementById('bottom').onclick = () => { document.getElementById('chat').scrollTop = 999999; };
 </script>
 </body>
 </html>
