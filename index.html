@@ -79,6 +79,7 @@
             white-space: pre-wrap;
             word-break: break-word;
             position: relative;
+            cursor: pointer;
         }
         .me { background: #005c4b; margin-left: auto; }
         .other { background: #202c33; margin-right: auto; }
@@ -198,9 +199,8 @@ function parseAndLoadChat(text) {
     messages = [];
     const senders = new Set();
 
-    // Two regex patterns to support both formats
-    const regex1 = /^\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s*(.+?)\]?\s*-\s*([^:]+?):\s*(.*)$/i;     // Old format: 09/12/2019, 7:48 PM - Name: msg
-    const regex2 = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4}),\s*(.+?)\]\s*([^:]+?):\s*(.*)$/i;           // New format: [09/12/2019, 7:48:06 PM] Name: msg
+    const regex1 = /^\[?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s*(.+?)\]?\s*-\s*([^:]+?):\s*(.*)$/i;
+    const regex2 = /^\[(\d{1,2}\/\d{1,2}\/\d{2,4}),\s*(.+?)\]\s*([^:]+?):\s*(.*)$/i;
 
     const lines = text.split(/\r?\n/);
     let current = null;
@@ -210,20 +210,16 @@ function parseAndLoadChat(text) {
         if (!line) continue;
 
         let match = line.match(regex2) || line.match(regex1);
-
         if (match) {
             if (current) messages.push(current);
-
             const date = match[1];
             const time = match[2];
             const sender = match[3].trim();
             const textMsg = match[4];
 
             senders.add(sender);
-
             current = { date, time, sender, text: textMsg };
-        } 
-        else if (current) {
+        } else if (current) {
             current.text += "\n" + line;
         }
     }
@@ -235,7 +231,6 @@ function parseAndLoadChat(text) {
         return;
     }
 
-    // Show name selection
     const namesArray = Array.from(senders);
     if (namesArray.length >= 1) {
         showNameSelection(namesArray);
@@ -270,10 +265,8 @@ function showNameSelection(names) {
     document.getElementById('confirmName').onclick = () => {
         myName = select.value;
         otherName = names.find(n => n !== myName) || "Other";
-
         document.getElementById('chatTitle').textContent = otherName;
         document.getElementById('participants').textContent = `${myName} ↔ ${otherName}`;
-
         modal.style.display = 'none';
         render();
     };
@@ -299,20 +292,14 @@ function render() {
 
         const div = document.createElement('div');
         div.className = `msg ${isMe ? 'me' : 'other'}`;
-        div.style.cursor = "pointer";
+        div.dataset.sender = m.sender;
+        div.dataset.date = m.date;
+        div.dataset.time = m.time;
+        div.dataset.text = m.text;
 
         let html = `<div class="sender-name">${escapeHtml(m.sender)}</div>`;
         html += escapeHtml(m.text) + `<div class="time">${m.time}</div>`;
-        
         div.innerHTML = html;
-
-        // Long press support
-        let pressTimer;
-        const showInfo = () => showMessageInfo(m);
-        div.addEventListener('touchstart', () => pressTimer = setTimeout(showInfo, 600));
-        div.addEventListener('touchend', () => clearTimeout(pressTimer));
-        div.addEventListener('mousedown', () => pressTimer = setTimeout(showInfo, 600));
-        div.addEventListener('mouseup', () => clearTimeout(pressTimer));
 
         chat.appendChild(div);
     });
@@ -321,15 +308,38 @@ function render() {
     chat.scrollTop = chat.scrollHeight;
 }
 
-function showMessageInfo(msg) {
-    alert(`Message Info:\n\nFrom: ${msg.sender}\nDate: ${msg.date}\nTime: ${msg.time}\n\n${msg.text}`);
-}
-
 function escapeHtml(text) {
     return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-// Search functionality remains the same
+// === Long Press using Event Delegation (Much Faster) ===
+const chatContainer = document.getElementById('chat');
+let pressTimer;
+
+chatContainer.addEventListener('touchstart', e => {
+    const msg = e.target.closest('.msg');
+    if (!msg) return;
+    pressTimer = setTimeout(() => {
+        showMessageInfo(msg);
+    }, 600);
+});
+
+chatContainer.addEventListener('touchend', () => clearTimeout(pressTimer));
+chatContainer.addEventListener('touchcancel', () => clearTimeout(pressTimer));
+chatContainer.addEventListener('mousedown', e => {
+    const msg = e.target.closest('.msg');
+    if (!msg) return;
+    pressTimer = setTimeout(() => showMessageInfo(msg), 600);
+});
+chatContainer.addEventListener('mouseup', () => clearTimeout(pressTimer));
+chatContainer.addEventListener('mouseleave', () => clearTimeout(pressTimer));
+
+function showMessageInfo(msg) {
+    const text = msg.dataset.text || msg.innerText;
+    alert(`Message Info:\n\nFrom: ${msg.dataset.sender}\nDate: ${msg.dataset.date}\nTime: ${msg.dataset.time}\n\n${text}`);
+}
+
+// Search (kept same)
 document.getElementById('search').addEventListener('input', () => {
     const q = document.getElementById('search').value.toLowerCase().trim();
     document.querySelectorAll('.highlight').forEach(x => x.classList.remove('highlight'));
